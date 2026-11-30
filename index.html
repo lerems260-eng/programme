@@ -154,6 +154,7 @@ footer img{height:36px;opacity:.9;margin-bottom:6px}
 .gring svg{transform:rotate(-90deg)}
 .gring .t{position:absolute;inset:0;display:grid;place-items:center;font-family:'Signika Negative',sans-serif;font-size:56px;font-weight:600}
 .gnext{font-size:15px;opacity:.85;margin-top:4px}
+.gdrink{margin-top:16px;background:rgba(153,191,169,.22);border-radius:12px;padding:10px 14px;font-size:15px;font-weight:600}
 .gbot{padding:16px 18px 22px;display:flex;gap:10px;max-width:540px;margin:0 auto;width:100%}
 .gbot button{flex:1;white-space:nowrap;border-radius:14px;padding:16px 8px;font-weight:700;font-size:15px;background:rgba(255,255,255,.14)}
 .gbot button.main{background:#fff;color:var(--noir)}
@@ -320,7 +321,7 @@ function circuitCard(b){
         <div class="rp">${ch ? it.sec + ' s' : esc(it.sec ? it.reps : reps(it.reps))}</div>
       </div>${i < b.items.length-1 ? `<div class="trans">↓ ${ch ? b.repos + ' s de repos' : b.repos + ' s pour te placer'}</div>` : ''}`).join('')}
     </div>
-    <div class="trans">⟲ puis ${b.reposTour} s de repos et on recommence</div>
+    ${b.tours > 1 ? `<div class="trans">⟲ puis ${b.reposTour} s de repos et on recommence</div>` : ''}
     ${ch ? '<p class="trans">🔔 Bips sonores à 3-2-1 · pause possible à tout moment</p>' : ''}
     <div class="sets" style="margin-top:12px"><div class="sets-label">Tours terminés</div>
       ${Array.from({length: b.tours}, (_, k) => `<button class="set">Tour ${k+1}</button>`).join('')}
@@ -377,7 +378,7 @@ async function keepAwake(on){ try { if (on && 'wakeLock' in navigator) wake = aw
 const G = { b:null, card:null, tour:0, idx:0, phase:'', left:0, max:0, int:null, next:null, paused:false };
 const GC = 2 * Math.PI * 82;
 const isCh = () => G.b.type === 'chrono';
-function startGuide(b, card){ audio(); keepAwake(true); Object.assign(G, { b, card, tour:0, idx:0, paused:false }); $('guide').classList.add('on');
+function startGuide(b, card){ audio(); keepAwake(true); Object.assign(G, { b, card, tour:0, idx:0, paused:false, pauses:0 }); $('guide').classList.add('on');
   if (isCh()) { G.phase = 'ready'; gCount(5, gWork); } else gWork(); }
 function gClose(){ clearInterval(G.int); keepAwake(false); $('guide').classList.remove('on'); }
 $('gx').onclick = gClose;
@@ -388,9 +389,9 @@ function gWork(){ G.phase = 'work'; const it = G.b.items[G.idx];
   if (isCh()) gCount(it.sec || G.b.travail, gAfter); else if (it.sec) gCount(it.sec, gAfter); else { clearInterval(G.int); gRender(); } }
 function gAfter(){
   const n = G.b.items.length;
-  if (G.idx < n - 1) { G.idx++; G.phase = 'trans'; gCount(G.b.repos, gWork); return; }
+  if (G.idx < n - 1) { G.idx++; G.phase = 'trans'; G.pauses++; gCount(G.b.repos, gWork); return; }
   const btn = G.card.querySelectorAll('.set')[G.tour]; if (btn) toggleSet(btn, true);
-  if (G.tour < G.b.tours - 1) { G.tour++; G.idx = 0; G.phase = 'rest'; gCount(G.b.reposTour, gWork); }
+  if (G.tour < G.b.tours - 1) { G.tour++; G.idx = 0; G.phase = 'rest'; G.pauses++; gCount(G.b.reposTour, gWork); }
   else { G.phase = 'end'; clearInterval(G.int); keepAwake(false); gRender(); }
 }
 function ring(){ return `<div class="gring"><svg width="190" height="190"><circle cx="95" cy="95" r="82" stroke="rgba(255,255,255,.15)" stroke-width="11" fill="none"/><circle cx="95" cy="95" r="82" stroke="#fff" stroke-width="11" fill="none" stroke-linecap="round" stroke-dasharray="${GC}" stroke-dashoffset="${GC * (1 - G.left / G.max)}" style="transition:stroke-dashoffset 1s linear"/></svg><div class="t">${G.left}</div></div>`; }
@@ -424,7 +425,8 @@ function gRender(){
     const rest = G.phase === 'rest';
     M.innerHTML = `${pz}<div class="gphase">${rest ? 'Repos entre les tours' : ch ? '😮‍💨 Repos' : 'Transition'}</div>${ring()}
       <p class="gnext">${rest ? `Tour ${G.tour+1} : on repart sur` : 'Prochain exercice :'}</p>
-      <h2 class="gname" style="margin-top:6px">${esc(it.nom)}</h2><div class="gnext" style="margin-top:4px"><b>${ch ? (it.sec || b.travail) + ' s' : esc(it.sec ? it.reps : reps(it.reps))}</b></div>`;
+      <h2 class="gname" style="margin-top:6px">${esc(it.nom)}</h2><div class="gnext" style="margin-top:4px"><b>${ch ? (it.sec || b.travail) + ' s' : esc(it.sec ? it.reps : reps(it.reps))}</b></div>
+      ${G.pauses % 2 === 0 ? `<p class="gdrink">💧 ${(G.pauses / 2) % 2 ? 'Pense à boire une gorgée d\'eau' : 'Hydrate-toi un peu'}</p>` : ''}`;
     timedButtons(B);
   } else {
     M.innerHTML = `<div style="font-size:64px">💪</div><h2 class="gname" style="margin:10px 0">Bravo, circuit terminé !</h2>
