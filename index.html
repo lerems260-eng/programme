@@ -64,6 +64,8 @@ header.top img{height:58px;width:auto}
 .sets-label{font-size:12.5px;color:var(--muted);font-weight:600;width:100%;margin-bottom:2px}
 .set{min-width:46px;height:46px;padding:0 12px;border-radius:12px;border:2px solid var(--gris);font-weight:700;color:var(--muted);transition:all .2s}
 .set.on{background:var(--vert2);border-color:var(--vert2);color:#fff}
+.hold-btn{margin-left:auto;display:flex;align-items:center;gap:6px;background:var(--vert,#99BFA9);color:#1B1B1F;border-radius:12px;padding:12px 14px;font-weight:600;font-size:14px}
+.hold-btn + .rest-btn{margin-left:8px}
 .rest-btn{margin-left:auto;display:flex;align-items:center;gap:6px;background:var(--beige);color:#5e4632;border-radius:12px;padding:12px 14px;font-weight:600;font-size:14px}
 
 .circuit{background:var(--card);border:1px solid var(--gris);border-left:5px solid var(--rose);border-radius:var(--r);padding:16px;margin-bottom:14px}
@@ -173,7 +175,7 @@ footer img{height:36px;opacity:.9;margin-bottom:6px}
       <svg width="220" height="220"><circle cx="110" cy="110" r="98" stroke="rgba(255,255,255,.15)" stroke-width="12" fill="none"/><circle id="arc" cx="110" cy="110" r="98" stroke="#99BFA9" stroke-width="12" fill="none" stroke-linecap="round" stroke-dasharray="615.75" stroke-dashoffset="0"/></svg>
       <div class="t" id="tnum">60</div>
     </div>
-    <p>Repos · respire calmement</p>
+    <p id="tlabel">Repos · respire calmement</p>
     <div class="row"><button id="tplus">+15 s</button><button class="main" id="tstop">Passer</button></div>
   </div>
 </div>
@@ -225,7 +227,16 @@ function showError(m){
   $('state').innerHTML = `<h2>Oups</h2><p>${esc(m)}</p><p style="margin-top:10px">Contacte Rémy pour qu'il te renvoie ton lien.</p>`;
 }
 
+// « 30 s / côté » : durée de 30 s, à faire côté droit puis côté gauche
+const COTE = /c[ôo]t[ée]/i;
+function prep(p){ p.blocs.forEach(b => b.items.forEach(it => {
+  const r = String(it.reps == null ? '' : it.reps).trim();
+  it.cote = COTE.test(r);
+  { const m = r.match(/^(\d+)\s*(min|mn|s|sec|secondes?|"|''|’’|”)\s*(\/?\s*(par\s*)?c[ôo]t[ée]s?)?\s*$/i);
+    if (m) it.sec = /^m/i.test(m[2]) ? +m[1] * 60 : +m[1]; }
+})); }
 function render(){
+  prep(P);
   const c = P.client, app = $('app');
   const ids = []; P.blocs.forEach(b => b.items.forEach(it => it.video && !ids.includes(it.video) && ids.push(it.video)));
   const nEx = P.blocs.reduce((a,b)=>a+b.items.length,0);
@@ -292,6 +303,7 @@ function simpleCard(it, n){
       ${it.consigne ? `<p class="tip"><b>Consigne :</b> ${esc(it.consigne)}</p>` : ''}
       <div class="sets"><div class="sets-label">Coche chaque série terminée</div>
         ${Array.from({length: it.series}, (_, k) => `<button class="set">${k+1}</button>`).join('')}
+        ${it.sec ? `<button class="hold-btn">▶ ${it.cote ? 'Chrono droite + gauche' : 'Chrono ' + it.sec + ' s'}</button>` : ''}
         ${it.repos ? `<button class="rest-btn">⏱ Repos ${it.repos}s</button>` : ''}
       </div>
     </div>`;
@@ -301,6 +313,7 @@ function simpleCard(it, n){
     if (btn.classList.contains('on') && !all && it.repos) startTimer(it.repos);
   });
   const rb = card.querySelector('.rest-btn'); if (rb) rb.onclick = () => startTimer(it.repos);
+  const hb = card.querySelector('.hold-btn'); if (hb) hb.onclick = () => holdTimer(it);
   card.querySelector('.thumb').onclick = () => openVideo(it);
   return card;
 }
@@ -318,7 +331,7 @@ function circuitCard(b){
       <div class="crow" data-i="${i}">
         <div class="mini">${thumbImg(it.video)}<span class="o">${String.fromCharCode(65+i)}</span><div class="play">${playSvg(12)}</div></div>
         <div class="ci"><b>${esc(it.nom)}</b><small>${esc(it.consigne || it.zone)}</small></div>
-        <div class="rp">${ch ? it.sec + ' s' : esc(it.sec ? it.reps : reps(it.reps))}</div>
+        <div class="rp">${ch ? (it.sec || b.travail) + ' s' + (it.cote ? ' / côté' : '') : esc(it.sec ? it.reps : reps(it.reps))}</div>
       </div>${i < b.items.length-1 ? `<div class="trans">↓ ${ch ? b.repos + ' s de repos' : b.repos + ' s pour te placer'}</div>` : ''}`).join('')}
     </div>
     ${b.tours > 1 ? `<div class="trans">⟲ puis ${b.reposTour} s de repos et on recommence</div>` : ''}
@@ -359,11 +372,20 @@ function openVideo(it){
 $('vclose').onclick = () => { $('vmodal').classList.remove('on'); $('vframe').innerHTML = ''; };
 
 /* ---------- Minuteur de repos ---------- */
-let tLeft = 0, tMax = 0, tInt = null; const C = 615.75;
-function startTimer(s){ clearInterval(tInt); tLeft = s; tMax = s; drawT(); $('timer').classList.add('on'); audio();
-  tInt = setInterval(() => { tLeft--; if (tLeft <= 3 && tLeft > 0) beep(880,.12); drawT(); if (tLeft <= 0) { beep(1320,.35); stopTimer(); } }, 1000); }
+let tLeft = 0, tMax = 0, tInt = null, tDone = null; const C = 615.75;
+function startTimer(s, label, done){ clearInterval(tInt); tDone = done || null; tLeft = s; tMax = s; drawT();
+  $('tlabel').textContent = label || 'Repos · respire calmement'; $('timer').classList.add('on'); audio();
+  tInt = setInterval(() => { tLeft--; if (tLeft <= 3 && tLeft > 0) beep(880,.12); drawT();
+    if (tLeft <= 0) { beep(1320,.35); const d = tDone; stopTimer(); if (d) d(); } }, 1000); }
+// Exercice tenu (étirement, gainage…) : droite, 5 s pour changer, puis gauche
+const SWITCH = 5;
+function holdTimer(it){
+  if (!it.cote) return startTimer(it.sec, it.nom);
+  startTimer(it.sec, 'Côté droit · ' + it.nom, () =>
+    startTimer(SWITCH, '🔄 Change de côté', () => startTimer(it.sec, 'Côté gauche · ' + it.nom)));
+}
 function drawT(){ $('tnum').textContent = Math.max(tLeft,0); $('arc').style.strokeDashoffset = C * (1 - Math.max(tLeft,0) / tMax); }
-function stopTimer(){ clearInterval(tInt); $('timer').classList.remove('on'); }
+function stopTimer(){ clearInterval(tInt); tDone = null; $('timer').classList.remove('on'); }
 $('tstop').onclick = stopTimer;
 $('tplus').onclick = () => { tLeft += 15; tMax += 15; drawT(); };
 
@@ -378,16 +400,21 @@ async function keepAwake(on){ try { if (on && 'wakeLock' in navigator) wake = aw
 const G = { b:null, card:null, tour:0, idx:0, phase:'', left:0, max:0, int:null, next:null, paused:false };
 const GC = 2 * Math.PI * 82;
 const isCh = () => G.b.type === 'chrono';
-function startGuide(b, card){ audio(); keepAwake(true); Object.assign(G, { b, card, tour:0, idx:0, paused:false, pauses:0 }); $('guide').classList.add('on');
+function startGuide(b, card){ audio(); keepAwake(true); Object.assign(G, { b, card, tour:0, idx:0, paused:false, pauses:0, side:0 }); $('guide').classList.add('on');
   if (isCh()) { G.phase = 'ready'; gCount(5, gWork); } else gWork(); }
 function gClose(){ clearInterval(G.int); keepAwake(false); $('guide').classList.remove('on'); }
 $('gx').onclick = gClose;
 function gCount(s, next){ clearInterval(G.int); G.left = s; G.max = s; G.next = next; G.paused = false; gRender();
   G.int = setInterval(() => { if (G.paused) return; G.left--;
     if (G.left <= 0) { clearInterval(G.int); beep(1320,.35); next(); } else { if (G.left <= 3) beep(880,.12); gRender(); } }, 1000); }
+const timed = it => isCh() || it.sec;
 function gWork(){ G.phase = 'work'; const it = G.b.items[G.idx];
+  if (it.cote && timed(it) && !G.side) G.side = 1;
   if (isCh()) gCount(it.sec || G.b.travail, gAfter); else if (it.sec) gCount(it.sec, gAfter); else { clearInterval(G.int); gRender(); } }
 function gAfter(){
+  const cur = G.b.items[G.idx];
+  if (G.phase === 'work' && cur.cote && timed(cur) && G.side === 1) { G.side = 2; G.phase = 'switch'; gCount(SWITCH, gWork); return; }
+  G.side = 0;
   const n = G.b.items.length;
   if (G.idx < n - 1) { G.idx++; G.phase = 'trans'; G.pauses++; gCount(G.b.repos, gWork); return; }
   const btn = G.card.querySelectorAll('.set')[G.tour]; if (btn) toggleSet(btn, true);
@@ -413,7 +440,7 @@ function gRender(){
     M.innerHTML = `<div class="gphase">Prépare-toi</div>${ring()}<p class="gnext">On commence par</p><h2 class="gname" style="margin-top:6px">${esc(it.nom)}</h2>`;
     timedButtons(B);
   } else if (G.phase === 'work') {
-    M.innerHTML = `${pz}<div class="gphase">${ch ? '🔥 Travail' : 'À toi de jouer'}</div>
+    M.innerHTML = `${pz}<div class="gphase">${ch ? '🔥 Travail' : 'À toi de jouer'}${G.side ? ' · ' + (G.side === 1 ? 'côté droit' : 'côté gauche') : ''}</div>
       <div class="gvid">${thumbImg(it.video)}<div class="play">${playSvg(22)}</div></div>
       <h2 class="gname">${esc(it.nom)}</h2>
       ${ch || it.sec ? ring() : `<div class="greps">${esc(reps(it.reps))}</div>`}
@@ -421,11 +448,15 @@ function gRender(){
     M.querySelector('.gvid').onclick = () => { G.paused = true; gRender(); openVideo(it); };
     if (ch || it.sec) timedButtons(B);
     else { B.innerHTML = `<button class="main" id="gb1">C'est fait ✓</button>`; $('gb1').onclick = () => { clearInterval(G.int); gAfter(); }; }
+  } else if (G.phase === 'switch') {
+    M.innerHTML = `${pz}<div class="gphase">🔄 Change de côté</div>${ring()}
+      <p class="gnext">On passe au côté gauche</p><h2 class="gname" style="margin-top:6px">${esc(it.nom)}</h2>`;
+    timedButtons(B);
   } else if (G.phase === 'trans' || G.phase === 'rest') {
     const rest = G.phase === 'rest';
     M.innerHTML = `${pz}<div class="gphase">${rest ? 'Repos entre les tours' : ch ? '😮‍💨 Repos' : 'Transition'}</div>${ring()}
       <p class="gnext">${rest ? `Tour ${G.tour+1} : on repart sur` : 'Prochain exercice :'}</p>
-      <h2 class="gname" style="margin-top:6px">${esc(it.nom)}</h2><div class="gnext" style="margin-top:4px"><b>${ch ? (it.sec || b.travail) + ' s' : esc(it.sec ? it.reps : reps(it.reps))}</b></div>
+      <h2 class="gname" style="margin-top:6px">${esc(it.nom)}</h2><div class="gnext" style="margin-top:4px"><b>${ch ? (it.sec || b.travail) + ' s' + (it.cote ? ' / côté' : '') : esc(it.sec ? it.reps : reps(it.reps))}</b></div>
       ${G.pauses % 2 === 0 ? `<p class="gdrink">💧 ${(G.pauses / 2) % 2 ? 'Pense à boire une gorgée d\'eau' : 'Hydrate-toi un peu'}</p>` : ''}`;
     timedButtons(B);
   } else {
